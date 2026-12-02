@@ -171,28 +171,72 @@ static ALWAYS_INLINE __m128i _mm_madd_epi16(__m128i u, __m128i v) {
 #define _mm_cmpgt_epu16( _u_,_v_)               (__m128i)vcgtq_u16((uint16x8_t)(_u_), (uint16x8_t)(_v_))
 #define  mm_cmpgt_epu32( _u_,_v_)               (__m128i)vcgtq_u32(             _u_,               _v_)
 //---------------------------------------------- Load -----------------------------------------------------------------------------
+#if defined(__aarch64__)
 #define _mm_loadl_epi64( _u64p_)                (__m128i)vcombine_s32(vld1_s32((int32_t const *)(_u64p_)), vcreate_s32(0))
 #define  mm_loadu_epi64p(_u64p_,_u_)            (__m128i)vld1q_lane_u64((uint64_t *)(_u64p_), (uint64x2_t)(_u_), 0)
 #define _mm_loadu_si128( _ip_)                  vld1q_u32(_ip_)
 #define _mm_load_si128(  _ip_)                  vld1q_u32(_ip_)
+#else
+#define _mm_loadl_epi64(_u64p_)       		    ((__m128i)vreinterpretq_u32_u8(vcombine_u8(vld1_u8((const uint8_t *)(_u64p_)), vdup_n_u8(0))))
+#define  mm_loadu_epi64p(_u64p_,_u_)  	        ((__m128i)vreinterpretq_u32_u8(vcombine_u8(vld1_u8((const uint8_t *)(_u64p_)), vget_high_u8(vreinterpretq_u8_u32((__m128i)(_u_))))))
+#define _mm_loadu_si128(_ip_)         	        ((__m128i)vreinterpretq_u32_u8(vld1q_u8((const uint8_t *)(_ip_))))
+#define _mm_load_si128(_ip_)                    ((__m128i)vreinterpretq_u32_u8(vld1q_u8((const uint8_t *)(_ip_))))
+#endif
 
 #define _mm_load_ps(     _ip_)	                (__m128)vld1q_f32((float32_t *)(_ip_))
+
+#if defined(__aarch64__)
 #define _mm_loadu_ps(    _ip_)	                (__m128)vld1q_f32((float32_t *)(_ip_))
+#else
+#define _mm_loadu_ps(_ip_)                      ((__m128)vreinterpretq_f32_u8(vld1q_u8((const uint8_t *)(_ip_))))
+#endif
+
 #define _mm_load1_ps(    _ip_)	                (__m128)vld1q_dup_f32((float32_t *)(_p_))
 #define _mm_loadl_pi(_u_,_ip_) 	                (__m128)vcombine_f32((float32x2_t)vld1_f32((float32_t *)(_ip)), (float32x2_t)vget_high_f32(_u_))
 #define _mm_loadh_pi(_u_,_ip_)	                (__m128)vcombine_f32((float32x2_t)vget_low_f32(_u_), (float32x2_t)vld1_f32((const float *)(_ip_)))
 //---------------------------------------------- Store ----------------------------------------------------------------------------
+#if defined(__aarch64__)
 #define _mm_storel_epi64(_ip_,_u_)              vst1q_lane_u64((uint64_t *)(_ip_), (uint64x2_t)(_u_), 0)
 #define _mm_storeu_si128(_ip_,_u_)              vst1q_u32((__m128i *)(_ip_), _u_)
+#else
+#define _mm_storel_epi64(_ip_,_u_)    		    vst1_u8((uint8_t *)(_ip_), vget_low_u8(vreinterpretq_u8_u32((__m128i)(_u_))))
+#define _mm_storeu_si128(_ip_,_u_)    		    vst1q_u8((uint8_t *)(_ip_), vreinterpretq_u8_u32((__m128i)(_u_)))
+#endif
 
 #define _mm_store_ps(    _ip_,_u_)              vst1q_f32(     (float32_t *)(_ip_), (float32x4_t)(_u_))
+
+#if defined(__aarch64__)
 #define _mm_storeu_ps(   _ip_,_u_)              vst1q_f32(     (float32_t *)(_ip_), (float32x4_t)(_u_))
+#else
+#define _mm_storeu_ps(_ip_,_u_)                 vst1q_u8((uint8_t *)(_ip_), vreinterpretq_u8_f32((__m128)(_u_)))
+#endif
+
 #define _mm_store_ss(    _ip_,_u_)	            vst1q_lane_f32((float32_t *)(_ip_), (float32x4_t)(_u_), 0)
 //---------------------------------------------- Convert --------------------------------------------------------------------------
 #define  mm_cvtsi64_si128p(_u64p_,_u_)          mm_loadu_epi64p(_u64p_,_u_)
 #define _mm_cvtsi64_si128(_u_)                  (__m128i)vdupq_n_u64(_u_)  //vld1q_s64(_u_)
 //---------------------------------------------- Reverse bits/bytes ---------------------------------------------------------------
-#define mm_rbit_epi8(_v_)                       (__m128i)vrbitq_u8( (uint8x16_t)(_v_)) // reverse bits
+#if defined(__aarch64__) || (defined(__ARM_ARCH) && __ARM_ARCH >= 8)// ARMv7 NEON fallback: reverse bits in each byte.
+#define mm_rbit_epi8(_v_)                       (__m128i)vrbitq_u8((uint8x16_t)(_v_))  // reverse bits
+#else
+// ARMv7 NEON fallback: reverse bits in each byte.
+static ALWAYS_INLINE __m128i mm_rbit_epi8(__m128i v) {
+    uint8x16_t x = (uint8x16_t)v;
+    const uint8x16_t m1 = vdupq_n_u8(0x55);
+    const uint8x16_t m2 = vdupq_n_u8(0x33);
+    const uint8x16_t m4 = vdupq_n_u8(0x0f);
+
+    x = vorrq_u8(vshlq_n_u8(vandq_u8(x, m1), 1),
+                 vandq_u8(vshrq_n_u8(x, 1), m1));
+    x = vorrq_u8(vshlq_n_u8(vandq_u8(x, m2), 2),
+                 vandq_u8(vshrq_n_u8(x, 2), m2));
+    x = vorrq_u8(vshlq_n_u8(vandq_u8(x, m4), 4),
+                 vandq_u8(vshrq_n_u8(x, 4), m4));
+
+    return (__m128i)x;
+}
+#endif
+
 #define mm_rev_epi16(_v_)                       vrev16q_u8((uint8x16_t)(_v_))          // reverse bytes
 #define mm_rev_epi32(_v_)                       vrev32q_u8((uint8x16_t)(_v_))
 #define mm_rev_epi64(_v_)                       vrev64q_u8((uint8x16_t)(_v_))
@@ -238,11 +282,29 @@ static ALWAYS_INLINE uint32_t  mm_movemask_epu32(uint32x4_t v) { const uint32x4_
 // --------------------------------------------- Swizzle : _mm_shuffle_epi8 / _mm_shuffle_epi32 / Pack/Unpack -----------------------------------------
 #define _MM_SHUFFLE(_u3_,_u2_,_u1_,_u0_)        ((_u3_) << 6 | (_u2_) << 4 | (_u1_) << 2 | (_u0_))
 
-#define _mm_shuffle_epi8(_u_, _v_)              (__m128i)vqtbl1q_u8((uint8x16_t)(_u_), (uint8x16_t)(_v_))
+#if defined(__aarch64__) || (defined(__ARM_ARCH) && __ARM_ARCH >= 8)
+#define _mm_shuffle_epi8(_u_, _v_) (__m128i)vqtbl1q_u8((uint8x16_t)(_u_), (uint8x16_t)(_v_))
+#else
+// ARMv7 NEON: emulate 16-byte TBL lookup using two 8-byte tables.
+static ALWAYS_INLINE __m128i mm_shuffle_epi8_armv7(__m128i a, __m128i idx) {
+    uint8x16_t table = (uint8x16_t)a;
+    uint8x16_t indices = (uint8x16_t)idx;
+    uint8x8x2_t tbl;
+
+    tbl.val[0] = vget_low_u8(table);
+    tbl.val[1] = vget_high_u8(table);
+
+    return (__m128i)vcombine_u8(
+        vtbl2_u8(tbl, vget_low_u8(indices)),
+        vtbl2_u8(tbl, vget_high_u8(indices))
+    );
+}
+#define _mm_shuffle_epi8(_u_, _v_) mm_shuffle_epi8_armv7((_u_), (_v_))
+#endif
   #if defined(__aarch64__)
 #define  mm_shuffle_nnnn_epi32(_u_,_m_)         (__m128i)vdupq_laneq_u32(_u_, _m_)
   #else
-#define  mm_shuffle_nnnn_epi32(_u_,_m_)         (__m128i)vdupq_n_u32(vgetq_lane_u32(_u_, _m_)
+#define  mm_shuffle_nnnn_epi32(_u_,_m_)         (__m128i)vdupq_n_u32(vgetq_lane_u32(_u_, _m_))
   #endif
 
   #ifdef USE_MACROS
