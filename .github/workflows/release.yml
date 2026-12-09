@@ -7,7 +7,7 @@ on:
 
 jobs:
   get-next-version:
-    uses: semantic-release-action/next-release-version/.github/workflows/next-release-version.yml@v4
+    uses: semantic-release-action/next-release-version/.github/workflows/next-release-version.yml@3afa0258b980a53b23f8e18a388981dff12d8888 # v4
 
   release:
     if: needs.get-next-version.outputs.new-release-published == 'true'
@@ -60,3 +60,5 @@ jobs:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
         run: |
           npx semantic-release
+permissions:
+  contents: write

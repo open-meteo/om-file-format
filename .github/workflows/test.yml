@@ -15,3 +15,5 @@ jobs:
 
   call-c-msvc-build:
     uses: ./.github/workflows/c-msvc.yml
+permissions:
+  contents: read

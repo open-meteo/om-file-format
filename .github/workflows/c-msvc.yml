@@ -10,6 +10,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
 
       - name: Add msbuild to PATH
         uses: microsoft/setup-msbuild@v2
@@ -37,3 +39,5 @@ jobs:
             Write-Error 'om-file-format.dll not found'
             exit 1
           }
+permissions:
+  contents: read

@@ -33,7 +33,11 @@ jobs:
             target: aarch64-pc-windows-msvc
     steps:
       - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - name: Build
         run: cargo build --verbose --target ${{ matrix.platform.target }}
       - name: Run tests
         run: cargo test --verbose --target ${{ matrix.platform.target }} -- --nocapture
+permissions:
+  contents: read
