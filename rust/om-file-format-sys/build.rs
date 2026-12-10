@@ -1,6 +1,5 @@
 use std::env;
 use std::path::PathBuf;
-use std::process::Command;
 
 use bindgen::EnumVariation;
 
@@ -17,27 +16,6 @@ fn get_build_config() -> BuildConfig {
         sysroot: env::var("SYSROOT").ok(),
         is_windows: env::var("TARGET").unwrap().contains("windows"),
     }
-}
-
-fn setup_compiler(build: &mut cc::Build) -> cc::Tool {
-    // Check if CC is set in environment
-    if let Ok(cc) = env::var("CC") {
-        build.compiler(cc);
-    } else {
-        // Try using clang if available
-        let clang_available = Command::new("clang")
-            .arg("--version")
-            .output()
-            .map(|output| output.status.success())
-            .unwrap_or(false);
-
-        if clang_available {
-            build.compiler("clang");
-        }
-        // Otherwise cc::Build will use system default
-    }
-
-    build.get_compiler()
 }
 
 fn configure_build_flags(build: &mut cc::Build, config: &BuildConfig, compiler: &cc::Tool) {
@@ -116,7 +94,7 @@ fn main() {
 
     let config = get_build_config();
     let mut build = cc::Build::new();
-    let compiler = setup_compiler(&mut build);
+    let compiler = build.get_compiler();
 
     println!("cargo:compiler={:?}", compiler.path());
 
