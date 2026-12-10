@@ -33,6 +33,10 @@ jobs:
             target: aarch64-pc-windows-msvc
     steps:
       - uses: actions/checkout@v6
+      - name: Use Clang on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: '"CC=clang" >> $env:GITHUB_ENV'
       - name: Build
         run: cargo build --verbose --target ${{ matrix.platform.target }}
       - name: Run tests
