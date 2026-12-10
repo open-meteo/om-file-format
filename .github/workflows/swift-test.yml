@@ -28,6 +28,8 @@ jobs:
     name: macOS (Swift ${{ matrix.swift }})
     steps:
       - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - name: Select Xcode version
         run: sudo xcode-select -s /Applications/Xcode_${{ matrix.xcode }}.app; swift -version
       - name: Get Swift Version
@@ -61,9 +63,9 @@ jobs:
         swift: ["6.3", "6.4"]
         include:
           - swift: "6.3"
-            container: "swift:6.3"
+            container: "swift:6.3@sha256:e8632d8862bd2a9d81c71a1a64f573debfafd2648054ff2c5eceb42a938ab10e"
           - swift: "6.4"
-            container: "swift:6.4"
+            container: "swift:6.4@sha256:10df901a5bd38aaffcf9e321bf7370b7cba12dc1d7c4e878bc79f3b074b79ca7"
     runs-on: ubuntu-latest
     container: ${{ matrix.container }}
     name: Linux (Swift ${{ matrix.swift }})
@@ -74,6 +76,8 @@ jobs:
           echo "version=$(swift -version | head -n 1 | sed s/,//)" >> "$GITHUB_OUTPUT"
         shell: bash
       - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - name: Cache resolved dependencies
         id: cache-resolved-dependencies
         uses: actions/cache@v6
@@ -93,3 +97,5 @@ jobs:
         run: ${{ env.swift_test }} --enable-test-discovery
       - name: Test release with Address Sanitizer
         run: ${{ env.swift_test_asan }}
+permissions:
+  contents: read

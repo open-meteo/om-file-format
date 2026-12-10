@@ -10,12 +10,14 @@ jobs:
 
     steps:
       - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
 
       - name: Add msbuild to PATH
         uses: microsoft/setup-msbuild@v3
 
       - name: Initialize MSVC environment
-        uses: TheMrMilchmann/setup-msvc-dev@v4
+        uses: TheMrMilchmann/setup-msvc-dev@v4.1.1
         with:
           arch: x64
 
@@ -37,3 +39,5 @@ jobs:
             Write-Error 'om-file-format.dll not found'
             exit 1
           }
+permissions:
+  contents: read
