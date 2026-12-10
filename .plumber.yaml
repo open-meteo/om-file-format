@@ -14,9 +14,7 @@ github:
       trustedGithubActions:
         - getplumber/*
         - amannn/action-semantic-pull-request
-        - dtolnay/rust-toolchain
-        - ilammy/msvc-dev-cmd
+        - TheMrMilchmann/setup-msvc-dev
         - microsoft/setup-msbuild
-        - semantic-release-action/next-release-version
       includePlumberDefaults: false
       minimumStars: 0

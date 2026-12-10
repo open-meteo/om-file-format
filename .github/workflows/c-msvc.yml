@@ -17,7 +17,7 @@ jobs:
         uses: microsoft/setup-msbuild@v3
 
       - name: Initialize MSVC environment
-        uses: TheMrMilchmann/setup-msvc-dev@v4
+        uses: TheMrMilchmann/setup-msvc-dev@v4.1.1
         with:
           arch: x64
 

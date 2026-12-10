@@ -5,25 +5,27 @@ version: 'v0.0.3'
 workflows:
     '.github/workflows/c-msvc.yml':
         - 'actions/checkout@v6'
-        - 'ilammy/msvc-dev-cmd@v1'
-        - 'microsoft/setup-msbuild@v2'
+        - 'microsoft/setup-msbuild@v3'
+        - 'themrmilchmann/setup-msvc-dev@v4.1.1'
+    '.github/workflows/plumber.yml':
+        - 'actions/checkout@v7.0.1'
+        - 'getplumber/plumber@v0.7.23'
     '.github/workflows/release.yml':
-        - 'actions/cache@v4'
+        - 'actions/cache@v6'
         - 'actions/checkout@v6'
         - 'actions/setup-node@v6'
-        - 'dtolnay/rust-toolchain@master'
     '.github/workflows/rust-test.yml':
         - 'actions/checkout@v6'
     '.github/workflows/semantic-pr-check.yml':
-        - 'amannn/action-semantic-pull-request@v6'
+        - 'amannn/action-semantic-pull-request@v6.1.4'
     '.github/workflows/swift-test.yml':
-        - 'actions/cache@v4'
+        - 'actions/cache@v6'
         - 'actions/checkout@v6'
     '.github/workflows/test.yml': []
 dependencies:
-    'actions/cache@v4':
-        ref: 'v4'
-        commit: 'sha1-0057852bfaa89a56745cba8c7296529d2fc39830'
+    'actions/cache@v6':
+        ref: 'v6'
+        commit: 'sha1-55cc8345863c7cc4c66a329aec7e433d2d1c52a9'
         owner_id: 44036562
         repo_id: 215566462
     'actions/checkout@v6':
@@ -31,28 +33,46 @@ dependencies:
         commit: 'sha1-d23441a48e516b6c34aea4fa41551a30e30af803'
         owner_id: 44036562
         repo_id: 197814629
+    'actions/checkout@v7.0.1':
+        ref: 'v7.0.1'
+        commit: 'sha1-3d3c42e5aac5ba805825da76410c181273ba90b1'
+        owner_id: 44036562
+        repo_id: 197814629
     'actions/setup-node@v6':
         ref: 'v6'
         commit: 'sha1-249970729cb0ef3589644e2896645e5dc5ba9c38'
         owner_id: 44036562
         repo_id: 189476904
-    'amannn/action-semantic-pull-request@v6':
-        ref: 'v6'
+    'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9':
+        ref: 'v7.0.2'
+        commit: 'sha1-cf430e030ddbb5b0abf93d22962f4752f3646cd9'
+        owner_id: 44036562
+        repo_id: 192625955
+    'amannn/action-semantic-pull-request@v6.1.4':
+        ref: 'v6.1.4'
         commit: 'sha1-66e72920af32222769c386d81f89656ebcb6d6d5'
         owner_id: 4038316
         repo_id: 220418983
-    'dtolnay/rust-toolchain@master':
-        ref: 'master'
-        commit: 'sha1-df2a88e9fe4098bad09cb42c3dec7187f15861fc'
-        owner_id: 1940490
-        repo_id: 260749683
-    'ilammy/msvc-dev-cmd@v1':
-        ref: 'v1'
-        commit: 'sha1-0b201ec74fa43914dc39ae48a89fd1d8cb592756'
-        owner_id: 1256587
-        repo_id: 212181767
-    'microsoft/setup-msbuild@v2':
-        ref: 'v2'
-        commit: 'sha1-6fb02220983dee41ce7ae257b6f4d8f9bf5ed4ce'
+    'getplumber/plumber@v0.7.23':
+        ref: 'v0.7.23'
+        commit: 'sha1-ec8cb3a7edd6a324b33e85109b627b2df6023d94'
+        owner_id: 255179076
+        repo_id: 1137327132
+        uses:
+            - 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9'
+            - 'github/codeql-action@6f2ac81f5cd81fe351a197ba0b00d91d03cd2aee'
+    'github/codeql-action@6f2ac81f5cd81fe351a197ba0b00d91d03cd2aee':
+        ref: 'v4.39.0'
+        commit: 'sha1-6f2ac81f5cd81fe351a197ba0b00d91d03cd2aee'
+        owner_id: 9919
+        repo_id: 259445878
+    'microsoft/setup-msbuild@v3':
+        ref: 'v3'
+        commit: 'sha1-30375c66a4eea26614e0d39710365f22f8b0af57'
         owner_id: 6154722
         repo_id: 237360465
+    'themrmilchmann/setup-msvc-dev@v4.1.1':
+        ref: 'v4.1.1'
+        commit: 'sha1-b01428496a7be6ea8716337c299ffccc9fadc0c8'
+        owner_id: 4029915
+        repo_id: 421435832
