@@ -6,9 +6,12 @@ import Foundation
 public struct FileHandleWithCount: Sendable {
     public let fileHandle: FileHandle
     public let count: Int
+    /// Prefetches are rounded out to blocks of this many bytes. 0 prefetches exactly the range asked for
+    let prefetchBlock: Int
     
-    public init(_ fileHandle: FileHandle) throws {
+    public init(_ fileHandle: FileHandle, prefetchBlock: Int = 0) throws {
         self.fileHandle = fileHandle
+        self.prefetchBlock = prefetchBlock
         try fileHandle.seek(toOffset: 0)
         self.count = Int(try fileHandle.seekToEnd())
     }
@@ -16,7 +19,18 @@ public struct FileHandleWithCount: Sendable {
 
 extension FileHandleWithCount: OmFileReaderBackend {
     public func prefetchData(offset: Int, count: Int) async throws {
-        // No prefetch possible
+        #if os(Linux)
+        /// Asks the kernel to read ahead so that cold reads of several ranges overlap. The result is advice only
+        var start = offset
+        var end = offset + count
+        if prefetchBlock > 0 {
+            start = start / prefetchBlock * prefetchBlock
+            end = min((end + prefetchBlock - 1) / prefetchBlock * prefetchBlock, self.count)
+        }
+        // A length of 0 would mean "until the end of the file"
+        guard end > start else { return }
+        _ = posix_fadvise(fileHandle.fileDescriptor, off_t(start), off_t(end - start), POSIX_FADV_WILLNEED)
+        #endif
     }
     
     public func getData(offset: Int, count: Int) async throws -> Data {
