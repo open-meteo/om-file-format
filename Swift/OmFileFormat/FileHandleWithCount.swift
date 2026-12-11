@@ -17,16 +17,19 @@ public struct FileHandleWithCount: Sendable {
     }
 }
 
+/// Rounds a byte range out to whole blocks, clamped to the file size. A block of 0 keeps the range as asked for
+func roundToBlocks(offset: Int, count: Int, block: Int, fileCount: Int) -> (start: Int, end: Int) {
+    guard block > 0 else { return (offset, offset + count) }
+    return (offset / block * block, min((offset + count + block - 1) / block * block, fileCount))
+}
+
 extension FileHandleWithCount: OmFileReaderBackend {
     public func prefetchData(offset: Int, count: Int) async throws {
         #if os(Linux)
         /// Asks the kernel to read ahead so that cold reads of several ranges overlap. The result is advice only
-        var start = offset
-        var end = offset + count
-        if prefetchBlock > 0 {
-            start = start / prefetchBlock * prefetchBlock
-            end = min((end + prefetchBlock - 1) / prefetchBlock * prefetchBlock, self.count)
-        }
+        // Without a block size nothing is prefetched
+        guard prefetchBlock > 0 else { return }
+        let (start, end) = roundToBlocks(offset: offset, count: count, block: prefetchBlock, fileCount: self.count)
         // A length of 0 would mean "until the end of the file"
         guard end > start else { return }
         _ = posix_fadvise(fileHandle.fileDescriptor, off_t(start), off_t(end - start), POSIX_FADV_WILLNEED)

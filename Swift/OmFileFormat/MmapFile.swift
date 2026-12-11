@@ -5,6 +5,8 @@ import Foundation
 public final class MmapFile: Sendable {
     public let data: UnsafeBufferPointer<UInt8>
     public let file: FileHandle
+    /// Prefetches are rounded out to blocks of this many bytes. 0 prefetches exactly the range asked for
+    let prefetchBlock: Int
 
     public enum Mode {
         case readOnly
@@ -42,7 +44,7 @@ public final class MmapFile: Sendable {
     }
 
     /// Mmap the entire filehandle
-    public init(fn: FileHandle, mode: Mode = .readOnly) throws {
+    public init(fn: FileHandle, mode: Mode = .readOnly, prefetchBlock: Int = 0) throws {
         let len = try Int(fn.seekToEnd())
         guard let mem = mmap(nil, len, mode.prot, MAP_SHARED, fn.fileDescriptor, 0), mem != UnsafeMutableRawPointer(bitPattern: -1) else {
             let error = String(cString: strerror(errno))
@@ -51,6 +53,7 @@ public final class MmapFile: Sendable {
         let start = mem.assumingMemoryBound(to: UInt8.self)
         self.data = UnsafeBufferPointer(start: start, count: len)
         self.file = fn
+        self.prefetchBlock = prefetchBlock
     }
 
     /// Give the OS access advice for the pages covering this byte range.
@@ -87,7 +90,10 @@ extension MmapFile: OmFileReaderBackend {
     }
 
     public func prefetchData(offset: Int, count: Int) async throws {
-        self.prefetchData(offset: offset, count: count, advice: .willneed)
+        let (start, end) = roundToBlocks(offset: offset, count: count, block: prefetchBlock, fileCount: self.count)
+        // A block of 0 keeps the original behaviour of ignoring an empty range
+        guard end > start else { return }
+        self.prefetchData(offset: start, count: end - start, advice: .willneed)
     }
     
     public func withData<T>(offset: Int, count: Int, fn: (UnsafeRawBufferPointer) throws -> T) async throws -> T {
