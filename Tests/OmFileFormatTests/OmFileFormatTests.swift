@@ -35,6 +35,12 @@ import OmFileFormatC
         #expect(trailer == [79, 77, 3, 0, 0, 0, 0, 0, 58, 168, 234, 164, 80, 65, 2, 0, 58, 147, 89, 162, 10, 0, 0, 0])
     }
 
+    @Test func roundToBlocksClampsToFile() {
+        #expect(roundToBlocks(offset: 70_000, count: 10, block: 65536, fileCount: 1_000_000) == (65536, 131_072))
+        #expect(roundToBlocks(offset: 70_000, count: 10, block: 65536, fileCount: 80_000) == (65536, 80_000))
+        #expect(roundToBlocks(offset: 70_000, count: 10, block: 0, fileCount: 80_000) == (70_000, 70_010))
+    }
+
     @Test func variable() {
         var name: String = "name"
         name.withUTF8({ name in

@@ -430,6 +430,8 @@ extension OmFileReaderBackend {
         while om_decoder_next_index_read(decoder, &indexRead) {
             var indexRead = indexRead
             //print("Read index \(indexRead)")
+            /// A backend that prefetches whole blocks then serves the index of nearby locations from the same read
+            try await self.prefetchData(offset: Int(indexRead.offset), count: Int(indexRead.count))
             let indexData = try await self.getDataChecked(offset: Int(indexRead.offset), count: Int(indexRead.count))
             //try await self.withDataChecked(offset: Int(indexRead.offset), count: Int(indexRead.count)) { indexData in
             var dataRead = OmDecoder_dataRead_t()
