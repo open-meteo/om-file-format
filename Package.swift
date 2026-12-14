@@ -25,7 +25,11 @@ let package = Package(
         .target(
             name: "OmFileFormat",
             dependencies: ["OmFileFormatC"],
-            path: "Swift/OmFileFormat"
+            path: "Swift/OmFileFormat",
+            swiftSettings: [
+                .unsafeFlags(["-cross-module-optimization", "-Ounchecked"],
+                             .when(configuration: .release))
+            ]
         ),
         .binaryTarget(
             name: "OmFileFormatC",
