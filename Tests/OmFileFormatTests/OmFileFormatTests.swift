@@ -1031,18 +1031,15 @@ import OmFileFormatC
         let inMemoryBackend = DataAsClass(data: Data())
         let fileWriter = OmFileWriter(fn: inMemoryBackend, initialCapacity: 8)
 
-        let data: [Float] = [0.0, 1.0, 2.0, 3.0]
-        let writer = try fileWriter.prepareArray(
-            type: Float.self,
-            dimensions: [],  // empty dimensions on purpose
-            chunkDimensions: [],  // empty dimensions on purpose
-            compression: .pfor_delta2d_int16,
-            scale_factor: 1,
-            add_offset: 0
-        )
-
         #expect(throws: OmFileFormatSwiftError.self) {
-            try writer.writeData(array: data)
+            _ = try fileWriter.prepareArray(
+                type: Float.self,
+                dimensions: [],  // empty dimensions on purpose
+                chunkDimensions: [],  // empty dimensions on purpose
+                compression: .pfor_delta2d_int16,
+                scale_factor: 1,
+                add_offset: 0
+            )
         }
     }
 
