@@ -38,13 +38,7 @@ let package = Package(
         ),
         .testTarget(
             name: "OmFileFormatTests",
-            dependencies: ["OmFileFormat", "OmFileFormatC"],
-            // These fixtures require internal C codec symbols outside the OM ABI.
-            exclude: [
-                "BoundedDecoderTests.swift",
-                "CompressedBytesCompatibilityTests.swift",
-                "CompressedBytesAdditionalFixtures.swift"
-            ]
+            dependencies: ["OmFileFormat", "OmFileFormatC"]
         ),
     ]
 )
