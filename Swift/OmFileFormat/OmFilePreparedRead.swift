@@ -70,26 +70,11 @@ extension OmFileReaderArray {
             intoCubeOffset: InlineArray<nDimensions, UInt64>? = nil,
             intoCubeDimension: InlineArray<nDimensions, UInt64>? = nil
         ) async throws {
-            var offset = self.offset
-            var count = self.count
-            var cubeOffset = intoCubeOffset ?? .init(repeating: 0)
-            var cubeDimension = intoCubeDimension ?? count
-            // Keep the four dimension buffers alive for the entire async decode.
-            try await decode(
-                into: into, offset: &offset, count: &count,
-                cubeOffset: &cubeOffset, cubeDimension: &cubeDimension
-            )
-        }
-
-        private func decode(
-            into: UnsafeMutableRawPointer, offset: UnsafeRawPointer, count: UnsafeRawPointer,
-            cubeOffset: UnsafeRawPointer, cubeDimension: UnsafeRawPointer
-        ) async throws {
-            var decoder = try reader.makeDecoder(
-                offset: offset, count: count, intoCubeOffset: cubeOffset,
-                intoCubeDimension: cubeDimension, nDimensions: nDimensions
-            )
-            try await decodeBlocks(decoder: &decoder, into: into)
+            try await reader.withDecoder(
+                offset: offset, count: count, intoCubeOffset: intoCubeOffset, intoCubeDimension: intoCubeDimension
+            ) {
+                try await decodeBlocks(decoder: $0, into: into)
+            }
         }
 
         private func decodeBlocks(decoder: UnsafePointer<OmDecoder_t>, into: UnsafeMutableRawPointer) async throws {
@@ -115,9 +100,7 @@ extension OmFileReaderArray {
         offset: InlineArray<nDimensions, UInt64>,
         count: InlineArray<nDimensions, UInt64>
     ) async throws -> PreparedRead<nDimensions> {
-        var offset = offset
-        var count = count
-        let blocks = try await prefetchBlocks(offset: &offset, count: &count, nDimensions: nDimensions)
+        let blocks = try await withDecoder(offset: offset, count: count, prefetchBlocks)
         return PreparedRead(reader: self, offset: offset, count: count, blocks: blocks)
     }
 
@@ -127,22 +110,18 @@ extension OmFileReaderArray {
         return try await readPrepared(offset: offset, count: count)
     }
 
-    private func prefetchBlocks(offset: UnsafeRawPointer, count: UnsafeRawPointer, nDimensions: Int) async throws -> [ReadBlock] {
-        var decoder = try makeDecoder(
-            offset: offset, count: count, intoCubeOffset: nil,
-            intoCubeDimension: nil, nDimensions: nDimensions
-        )
+    private func prefetchBlocks(decoder: UnsafePointer<OmDecoder_t>) async throws -> [ReadBlock] {
         var blocks = [ReadBlock]()
-        blocks.reserveCapacity(ReadBlock.initialCapacity(for: decoder))
+        blocks.reserveCapacity(ReadBlock.initialCapacity(for: decoder.pointee))
         var pending: Range<Int>?
         var indexRead = OmDecoder_indexRead_t()
-        om_decoder_init_index_read(&decoder, &indexRead)
-        while om_decoder_next_index_read(&decoder, &indexRead) {
+        om_decoder_init_index_read(decoder, &indexRead)
+        while om_decoder_next_index_read(decoder, &indexRead) {
             let indexData = try await fn.getDataChecked(offset: Int(indexRead.offset), count: Int(indexRead.count))
             var dataRead = OmDecoder_dataRead_t()
             om_decoder_init_data_read(&dataRead, &indexRead)
             var error: OmError_t = ERROR_OK
-            while indexData.withUnsafeBytes({ om_decoder_next_data_read(&decoder, &dataRead, $0.baseAddress, UInt64($0.count), &error) }) {
+            while indexData.withUnsafeBytes({ om_decoder_next_data_read(decoder, &dataRead, $0.baseAddress, UInt64($0.count), &error) }) {
                 guard let offset = Int(exactly: dataRead.offset), let size = Int(exactly: dataRead.count),
                       offset <= fn.count, size <= fn.count - offset else {
                     throw OmFileFormatSwiftError.omDecoder(error: "Chunk data is out of bounds")

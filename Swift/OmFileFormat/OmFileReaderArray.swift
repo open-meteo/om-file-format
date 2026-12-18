@@ -171,66 +171,84 @@ public struct OmFileReaderArray<Backend: OmFileReaderBackend, OmType: OmFileArra
 
     /// Read data by offset and count
     public func read<let nDimensions: Int>(into: UnsafeMutablePointer<OmType>, offset: InlineArray<nDimensions, UInt64>, count: InlineArray<nDimensions, UInt64>, intoCubeOffset: InlineArray<nDimensions, UInt64>, intoCubeDimension: InlineArray<nDimensions, UInt64>) async throws {
-        // The decoder keeps these pointers until decoding finished. These implicit pointers remain valid for the entire awaited call.
-        var offset = offset
-        var count = count
-        var intoCubeOffset = intoCubeOffset
-        var intoCubeDimension = intoCubeDimension
-        try await read(into: into, offset: &offset, count: &count, intoCubeOffset: &intoCubeOffset, intoCubeDimension: &intoCubeDimension, nDimensions: nDimensions)
-    }
-    
-    /// Read data by offset and count. All pointers must stay valid until this function returns
-    func read(into: UnsafeMutablePointer<OmType>, offset: UnsafeRawPointer, count: UnsafeRawPointer, intoCubeOffset: UnsafeRawPointer, intoCubeDimension: UnsafeRawPointer, nDimensions: Int) async throws {
-        var decoder = try makeDecoder(offset: offset, count: count, intoCubeOffset: intoCubeOffset, intoCubeDimension: intoCubeDimension, nDimensions: nDimensions)
-        try await fn.decode(decoder: &decoder, into: into)
+        try await withDecoder(offset: offset, count: count, intoCubeOffset: intoCubeOffset, intoCubeDimension: intoCubeDimension) {
+            try await fn.decode(decoder: $0, into: into)
+        }
     }
 
-    /// The decoder keeps the four pointers and reads them during decoding. Callers must keep them valid across the async decode, which a `withUnsafeBytes(of:)` scope does not
-    func makeDecoder(offset: UnsafeRawPointer, count: UnsafeRawPointer, intoCubeOffset: UnsafeRawPointer?, intoCubeDimension: UnsafeRawPointer?, nDimensions: Int) throws -> OmDecoder_t {
-        return try variable.withUnsafeBytes({
-            let variable = om_variable_init($0.baseAddress)
-            var decoder = OmDecoder_t()
+    /// The core borrows all six arrays. Passing their addresses directly into
+    /// the awaited call keeps them valid until the last block has been decoded.
+    func withDecoder<let nDimensions: Int, Result>(
+        offset: InlineArray<nDimensions, UInt64>, count: InlineArray<nDimensions, UInt64>,
+        intoCubeOffset: InlineArray<nDimensions, UInt64>? = nil,
+        intoCubeDimension: InlineArray<nDimensions, UInt64>? = nil,
+        _ body: (UnsafePointer<OmDecoder_t>) async throws -> Result
+    ) async throws -> Result {
+        var offset = offset
+        var count = count
+        var cubeOffset = intoCubeOffset ?? .init(repeating: 0)
+        var cubeDimension = intoCubeDimension ?? count
+        var dimensions = InlineArray<nDimensions, UInt64>(repeating: 0)
+        var chunks = InlineArray<nDimensions, UInt64>(repeating: 0)
+        return try await withDecoder(
+            offset: &offset, count: &count, cubeOffset: &cubeOffset, cubeDimension: &cubeDimension,
+            dimensions: &dimensions, chunks: &chunks, nDimensions: nDimensions, body
+        )
+    }
+
+    private func withDecoder<Result>(
+        offset: UnsafeRawPointer, count: UnsafeRawPointer,
+        cubeOffset: UnsafeRawPointer, cubeDimension: UnsafeRawPointer,
+        dimensions: UnsafeMutableRawPointer, chunks: UnsafeMutableRawPointer, nDimensions: Int,
+        _ body: (UnsafePointer<OmDecoder_t>) async throws -> Result
+    ) async throws -> Result {
+        var decoder = OmDecoder_t()
+        try variable.withUnsafeBytes { bytes in
             let error = om_decoder_init(
-                &decoder,
-                variable,
-                UInt64(nDimensions),
+                &decoder, om_variable_init(bytes.baseAddress), UInt64(nDimensions),
                 offset.assumingMemoryBound(to: UInt64.self),
                 count.assumingMemoryBound(to: UInt64.self),
-                intoCubeOffset?.assumingMemoryBound(to: UInt64.self),
-                intoCubeDimension?.assumingMemoryBound(to: UInt64.self),
-                io_size_merge,
-                io_size_max
+                cubeOffset.assumingMemoryBound(to: UInt64.self),
+                cubeDimension.assumingMemoryBound(to: UInt64.self),
+                io_size_merge, io_size_max
             )
             guard error == ERROR_OK else {
                 throw OmFileFormatSwiftError.omDecoder(error: String(cString: om_error_string(error)))
             }
-            // TODO: Technically memory from `variable` is escaping through decoder. Consider copy all dimension information into decoder
-            return decoder
-        })
+            // ContiguousBytes may discard the metadata as soon as this closure returns.
+            let byteCount = nDimensions * MemoryLayout<UInt64>.stride
+            dimensions.copyMemory(from: decoder.dimensions, byteCount: byteCount)
+            chunks.copyMemory(from: decoder.chunks, byteCount: byteCount)
+            decoder.dimensions = UnsafeRawPointer(dimensions).assumingMemoryBound(to: UInt64.self)
+            decoder.chunks = UnsafeRawPointer(chunks).assumingMemoryBound(to: UInt64.self)
+        }
+        return try await body(&decoder)
     }
-    
+
     public func read() async throws -> [OmType] {
         let dimensions = getDimensions()
-        let offset = [UInt64](repeating: 0, count: dimensions.count)
         let n = dimensions.reduce(1, *)
-        var out = [OmType].init(unsafeUninitializedCapacity: Int(n)) {
-            $1 += Int(n)
-        }
-        try await self.read(into: &out, offset: offset, count: dimensions, intoCubeOffset: offset, intoCubeDimension: dimensions, nDimensions: dimensions.count)
+        var out = [OmType](unsafeUninitializedCapacity: Int(n)) { $1 = Int(n) }
+        // For a runtime rank, reuse the zero-offset allocation for shape storage.
+        var storage = [UInt64](repeating: 0, count: 3 * dimensions.count)
+        try await readAll(into: &out, count: dimensions, storage: &storage, rank: dimensions.count)
         return out
+    }
+
+    private func readAll(into: UnsafeMutablePointer<OmType>, count: UnsafePointer<UInt64>, storage: UnsafeMutablePointer<UInt64>, rank: Int) async throws {
+        try await withDecoder(
+            offset: storage, count: count, cubeOffset: storage, cubeDimension: count,
+            dimensions: storage + rank, chunks: storage + 2 * rank, nDimensions: rank
+        ) {
+            try await fn.decode(decoder: $0, into: into)
+        }
     }
 
     /// Prefetch data
     public func willNeed<let nDimensions: Int>(offset: InlineArray<nDimensions, UInt64>, count: InlineArray<nDimensions, UInt64>) async throws {
-        // These implicit pointers remain valid for the entire awaited call.
-        var offset = offset
-        var count = count
-        try await willNeed(offset: &offset, count: &count, nDimensions: nDimensions)
-    }
-
-    private func willNeed(offset: UnsafeRawPointer, count: UnsafeRawPointer, nDimensions: Int) async throws {
-        var decoder = try makeDecoder(offset: offset, count: count, intoCubeOffset: nil, intoCubeDimension: nil, nDimensions: nDimensions)
-        try await fn.decodePrefetch(decoder: &decoder)
+        try await withDecoder(offset: offset, count: count) {
+            try await fn.decodePrefetch(decoder: $0)
+        }
     }
 
     /// Shapes and array offsets in the same order as chunkIndex().
@@ -321,17 +339,9 @@ public struct OmFileReaderArray<Backend: OmFileReaderBackend, OmType: OmFileArra
 
     /// Read data by offset and count
     public func readConcurrent<let nDimensions: Int>(into: UnsafeMutablePointer<OmType>, offset: InlineArray<nDimensions, UInt64>, count: InlineArray<nDimensions, UInt64>, intoCubeOffset: InlineArray<nDimensions, UInt64>, intoCubeDimension: InlineArray<nDimensions, UInt64>) async throws {
-        // These implicit pointers remain valid for the entire awaited call.
-        var offset = offset
-        var count = count
-        var intoCubeOffset = intoCubeOffset
-        var intoCubeDimension = intoCubeDimension
-        try await readConcurrent(into: into, offset: &offset, count: &count, intoCubeOffset: &intoCubeOffset, intoCubeDimension: &intoCubeDimension, nDimensions: nDimensions)
-    }
-
-    private func readConcurrent(into: UnsafeMutablePointer<OmType>, offset: UnsafeRawPointer, count: UnsafeRawPointer, intoCubeOffset: UnsafeRawPointer, intoCubeDimension: UnsafeRawPointer, nDimensions: Int) async throws {
-        var decoder = try makeDecoder(offset: offset, count: count, intoCubeOffset: intoCubeOffset, intoCubeDimension: intoCubeDimension, nDimensions: nDimensions)
-        try await fn.decodeConcurrent(decoder: &decoder, into: into)
+        try await withDecoder(offset: offset, count: count, intoCubeOffset: intoCubeOffset, intoCubeDimension: intoCubeDimension) {
+            try await fn.decodeConcurrent(decoder: $0, into: into)
+        }
     }
 }
 
