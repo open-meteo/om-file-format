@@ -334,6 +334,9 @@ import OmFileFormatC
         let read = try await OmFileReader(file: file).asArray(of: Float.self)!
         // let read = try await OmFileReader(mmapFile: file).asArray(of: Float.self)!
 
+        // Prefetching the whole array through the pread backend must not change the data read below
+        try await read.willNeed(range: [0..<100, 0..<100, 0..<10])
+
         let a1 = try await read.read(range: [50..<51, 20..<21, 1..<2])
         #expect(a1 == [201.0])
 

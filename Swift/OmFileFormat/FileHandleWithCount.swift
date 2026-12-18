@@ -16,7 +16,11 @@ public struct FileHandleWithCount: Sendable {
 
 extension FileHandleWithCount: OmFileReaderBackend {
     public func prefetchData(offset: Int, count: Int) async throws {
-        // No prefetch possible
+        #if os(Linux)
+        // Asks the kernel to read the range ahead in the background, so cold reads of several chunks overlap
+        guard count > 0 else { return }
+        _ = posix_fadvise(fileHandle.fileDescriptor, off_t(offset), off_t(count), POSIX_FADV_WILLNEED)
+        #endif
     }
     
     public func getData(offset: Int, count: Int) async throws -> Data {
