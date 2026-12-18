@@ -113,7 +113,6 @@ extension OmFileReaderArray {
     private func prefetchBlocks(decoder: UnsafePointer<OmDecoder_t>) async throws -> [ReadBlock] {
         var blocks = [ReadBlock]()
         blocks.reserveCapacity(ReadBlock.initialCapacity(for: decoder.pointee))
-        var pending: Range<Int>?
         var indexRead = OmDecoder_indexRead_t()
         om_decoder_init_index_read(decoder, &indexRead)
         while om_decoder_next_index_read(decoder, &indexRead) {
@@ -128,21 +127,13 @@ extension OmFileReaderArray {
                 }
                 // Empty blocks still need to fill the destination with NaNs.
                 blocks.append(try ReadBlock(offset: offset, count: dataRead.count, chunkIndex: dataRead.chunkIndex))
-                guard size > 0 else { continue }
-
-                // Merge adjacent prefetches across LUT reads, keeping decode blocks separate.
-                if let range = pending, range.upperBound != offset {
-                    try await fn.prefetchData(offset: range.lowerBound, count: range.count)
-                    pending = nil
+                if size > 0 {
+                    try await fn.prefetchData(offset: offset, count: size)
                 }
-                pending = (pending?.lowerBound ?? offset)..<(offset + size)
             }
             guard error == ERROR_OK else {
                 throw OmFileFormatSwiftError.omDecoder(error: String(cString: om_error_string(error)))
             }
-        }
-        if let pending {
-            try await fn.prefetchData(offset: pending.lowerBound, count: pending.count)
         }
         return blocks
     }

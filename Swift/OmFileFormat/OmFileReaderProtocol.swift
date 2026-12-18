@@ -29,7 +29,12 @@ extension OmFileReaderBackend {
         guard offset >= 0, count >= 0, offset <= self.count, count <= self.count - offset else {
             throw OmFileFormatSwiftError.omDecoder(error: "Read out of bounds")
         }
-        return try await self.getData(offset: offset, count: count)
+        let data = try await getData(offset: offset, count: count)
+        let actual = data.withUnsafeBytes { $0.count }
+        guard actual == count else {
+            throw OmFileFormatSwiftError.omDecoder(error: "Expected \(count) bytes from backend, received \(actual)")
+        }
+        return data
     }
     
     func withDataChecked<T>(offset: Int, count: Int, fn: @Sendable (UnsafeRawBufferPointer) throws -> T) async throws -> T {
@@ -41,7 +46,12 @@ extension OmFileReaderBackend {
         if count == 0 {
             return try fn(UnsafeRawBufferPointer(start: nil, count: 0))
         }
-        return try await self.withData(offset: offset, count: count, fn: fn)
+        return try await withData(offset: offset, count: count) { data in
+            guard data.count == count else {
+                throw OmFileFormatSwiftError.omDecoder(error: "Expected \(count) bytes from backend, received \(data.count)")
+            }
+            return try fn(data)
+        }
     }
 }
 

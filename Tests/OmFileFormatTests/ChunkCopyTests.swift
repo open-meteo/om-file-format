@@ -80,6 +80,38 @@ func copyChunks<Backend: OmFileReaderBackend>(from reader: OmFileReaderArray<Bac
         return (file, (0..<69).map { $0 / 23 == 1 || ($0 >= 46 && $0 % 2 == 1) })
     }
 
+    @Test func truncatedBackendResponses() async throws {
+        let file = try await writeFloatFile(dimensions: [3], chunks: [3]) { writer in
+            try writer.writeData(array: [1, 2, 3])
+        }
+        let backend = LUTRecordingBackend(data: file)
+        let reader = try await OmFileReader(fn: backend).asArray(of: Float.self)!
+        let chunks = try await reader.chunkIndex()
+        let lut = try #require(await backend.reads.last)
+
+        await backend.truncateReads(at: lut.lowerBound)
+        await #expect(throws: OmFileFormatSwiftError.self) {
+            try await reader.readPrepared(range: [0..<3])
+        }
+        await #expect(throws: OmFileFormatSwiftError.self) {
+            try await reader.willNeed(range: [0..<3])
+        }
+
+        await backend.truncateReads(at: Int(chunks[0].lowerBound))
+        let prepared = try await reader.readPrepared(range: [0..<3])
+        var output = [Float](repeating: 42, count: 3)
+        await #expect(throws: OmFileFormatSwiftError.self) {
+            try await prepared.read(into: &output)
+        }
+        #expect(output == [42, 42, 42])
+        await #expect(throws: OmFileFormatSwiftError.self) {
+            try await reader.read(range: [0..<3])
+        }
+        await #expect(throws: OmFileFormatSwiftError.self) {
+            try await reader.readConcurrent(range: [0..<3])
+        }
+    }
+
     @Test func preparedReadReusesLookupTable() async throws {
         let (file, _) = try await NaNChunkReadTests.write()
         let backend = LUTRecordingBackend(data: file)
@@ -101,9 +133,7 @@ func copyChunks<Backend: OmFileReaderBackend>(from reader: OmFileReaderArray<Bac
         let ready = await backend.reads.count
         let first = try await prepared.read()
         let dataReads = await Array(backend.reads.dropFirst(ready))
-        #expect(hints.count < dataReads.count)
-        #expect(hints.joined().elementsEqual(dataReads.joined()))
-        #expect(zip(hints, hints.dropFirst()).allSatisfy { $0.upperBound < $1.lowerBound })
+        #expect(hints == dataReads)
 
         let second = try await prepared.read()
         #expect(await Array(backend.reads.dropFirst(ready)) == dataReads + dataReads)
@@ -338,13 +368,17 @@ private actor LUTRecordingBackend: OmFileReaderBackend {
     let data: Data
     var reads: [Range<Int>] = []
     var prefetches: [Range<Int>] = []
+    private var truncatedOffset: Int?
+
+    func truncateReads(at offset: Int) { truncatedOffset = offset }
 
     init(data: Data) { self.data = data }
     nonisolated var count: Int { data.count }
 
     func getData(offset: Int, count: Int) async throws -> Data {
         reads.append(offset..<(offset + count))
-        return data.subdata(in: offset..<(offset + count))
+        let length = offset == truncatedOffset ? count - 1 : count
+        return data.subdata(in: offset..<(offset + length))
     }
 
     nonisolated func withData<T>(offset: Int, count: Int, fn: @Sendable (UnsafeRawBufferPointer) throws -> T) async throws -> T {
