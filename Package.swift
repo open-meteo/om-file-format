@@ -1,24 +1,15 @@
 // swift-tools-version: 6.3
 
 import PackageDescription
-import Foundation
 
-#if arch(x86_64)
-// Docker and Ubuntu release system uses `march=skylake`
-let mArch = ProcessInfo.processInfo.environment["MARCH_SKYLAKE"] == "TRUE" ? ["-march=skylake"] : ["-march=native"]
+let coreVersion = "0.1.0-alpha"
+#if os(macOS)
+let archive = "OmFileFormatCore.xcframework.zip"
+let checksum = "bc41e00e5162972e58c1b5384aba42c77ab934c93f79e51eb98bd5fb6f0d5d91"
 #else
-let mArch: [String] = []
+let archive = "OmFileFormatCore.artifactbundle.zip"
+let checksum = "7683510c2e2c2b1906f80594a4f622fdf3cd16c5ad2457d060d07bdd6e8c7f83"
 #endif
-
-let swiftFlags: [PackageDescription.SwiftSetting] = [
-    .unsafeFlags(["-cross-module-optimization", "-Ounchecked"],
-    .when(configuration: .release))
-]
-
-// Note: Fast math flags reduce performance for compression
-let cFlagsPFor2D = [PackageDescription.CSetting.unsafeFlags(["-O3"] + mArch)]
-let cFlagsPFor = [PackageDescription.CSetting.unsafeFlags(["-O3", "-Wall", "-Werror", "-Wimplicit-fallthrough", "-Wpointer-arith", "-Wextra"] + mArch)]
-
 
 let package = Package(
     name: "om-file-format",
@@ -35,18 +26,19 @@ let package = Package(
             name: "OmFileFormat",
             dependencies: ["OmFileFormatC"],
             path: "Swift/OmFileFormat",
-            cSettings: cFlagsPFor2D,
-            swiftSettings: swiftFlags
+            swiftSettings: [
+                .unsafeFlags(["-cross-module-optimization", "-Ounchecked"],
+                             .when(configuration: .release))
+            ]
         ),
-        .target(
+        .binaryTarget(
             name: "OmFileFormatC",
-            path: "c",
-            cSettings: cFlagsPFor,
-            swiftSettings: swiftFlags
+            url: "https://github.com/open-meteo/om-file-format-core-rs/releases/download/\(coreVersion)/\(archive)",
+            checksum: checksum
         ),
         .testTarget(
             name: "OmFileFormatTests",
-            dependencies: ["OmFileFormat"]
+            dependencies: ["OmFileFormat", "OmFileFormatC"]
         ),
     ]
 )
