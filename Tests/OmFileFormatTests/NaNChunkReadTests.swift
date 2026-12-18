@@ -62,11 +62,17 @@ import OmFileFormatC
                 #expect(try await reader.read(range: r3).elementsEqual(want, by: same))
                 #expect(try await reader.readConcurrent(range: r3).elementsEqual(want, by: same))
 
+                let prepared = try await reader.readPrepared(range: r3)
+                #expect(try await prepared.read().elementsEqual(want, by: same))
+
                 // Into a larger cube: the border must stay untouched
                 let cube: [UInt64] = range.map { UInt64($0.count) + 2 }
                 let cubeCount: UInt64 = cube.reduce(1, *)
                 var into = [Float](repeating: -1, count: Int(cubeCount))
                 try await reader.read(into: &into, range: r3, intoCubeOffset: [1, 1, 1], intoCubeDimension: [cube[0], cube[1], cube[2]])
+                var replay = [Float](repeating: -1, count: Int(cubeCount))
+                try await prepared.read(into: &replay, intoCubeOffset: [1, 1, 1], intoCubeDimension: [cube[0], cube[1], cube[2]])
+                #expect(replay.elementsEqual(into, by: same))
                 let inside = slice(into, dimensions: cube, range: [1..<cube[0] - 1, 1..<cube[1] - 1, 1..<cube[2] - 1])
                 #expect(inside.elementsEqual(want, by: same))
                 let untouched: Int = into.filter { $0 == -1 }.count

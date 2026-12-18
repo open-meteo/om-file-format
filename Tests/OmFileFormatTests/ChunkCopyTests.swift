@@ -80,6 +80,34 @@ func copyChunks<Backend: OmFileReaderBackend>(from reader: OmFileReaderArray<Bac
         return (file, (0..<69).map { $0 / 23 == 1 || ($0 >= 46 && $0 % 2 == 1) })
     }
 
+    @Test func preparedReadReusesLookupTable() async throws {
+        let (file, _) = try await NaNChunkReadTests.write()
+        let backend = LUTRecordingBackend(data: file)
+        let reader = try await OmFileReader(fn: backend).asArray(of: Float.self, io_size_max: 512, io_size_merge: 64)!
+        let offset: InlineArray<3, UInt64> = [3, 5, 1]
+        let count: InlineArray<3, UInt64> = [14, 18, 7]
+        let before = await backend.reads.count
+        try await reader.willNeed(offset: offset, count: count)
+        let lutReads = await Array(backend.reads.dropFirst(before))
+        let hints = await backend.prefetches
+        #expect(!lutReads.isEmpty)
+        #expect(hints.count > 1)
+
+        let start = await backend.reads.count
+        let prepared = try await reader.readPrepared(offset: offset, count: count)
+        #expect(await Array(backend.reads.dropFirst(start)) == lutReads)
+        #expect(await backend.prefetches == hints + hints)
+
+        let ready = await backend.reads.count
+        let first = try await prepared.read()
+        let second = try await prepared.read()
+        #expect(await Array(backend.reads.dropFirst(ready)) == hints + hints)
+        let expected = try await reader.read(offset: offset, count: count)
+        let same: (Float, Float) -> Bool = { $0 == $1 || ($0.isNaN && $1.isNaN) }
+        #expect(first.elementsEqual(expected, by: same))
+        #expect(second.elementsEqual(expected, by: same))
+    }
+
     @Test func chunkIndexOfMixedFile() async throws {
         let (file, isNaN) = try await Self.writeMixed()
         // A small, the default and a large io size must give the same ranges
@@ -262,6 +290,8 @@ func copyChunks<Backend: OmFileReaderBackend>(from reader: OmFileReaderArray<Bac
         #expect(legacyRanges.lut.first == 0)
         #expect(legacyRanges.dataOffset == UInt64(40 + 8 * nChunks))
         #expect(legacyRanges.count == nChunks)
+        let prepared = try await legacyReader.readPrepared(range: [0..<30, 0..<11])
+        #expect(try await prepared.read() == values)
         let legacyLayout = try legacyReader.chunkLayout()
         #expect(legacyLayout.count == legacyRanges.count)
         for (index, pair) in zip(legacyRanges, legacyLayout).enumerated() {
@@ -302,6 +332,7 @@ func copyChunks<Backend: OmFileReaderBackend>(from reader: OmFileReaderArray<Bac
 private actor LUTRecordingBackend: OmFileReaderBackend {
     let data: Data
     var reads: [Range<Int>] = []
+    var prefetches: [Range<Int>] = []
 
     init(data: Data) { self.data = data }
     nonisolated var count: Int { data.count }
@@ -315,5 +346,7 @@ private actor LUTRecordingBackend: OmFileReaderBackend {
         try await getData(offset: offset, count: count).withUnsafeBytes(fn)
     }
 
-    func prefetchData(offset: Int, count: Int) async throws {}
+    func prefetchData(offset: Int, count: Int) async throws {
+        prefetches.append(offset..<(offset + count))
+    }
 }

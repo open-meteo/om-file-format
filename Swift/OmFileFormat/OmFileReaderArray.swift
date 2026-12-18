@@ -186,7 +186,7 @@ public struct OmFileReaderArray<Backend: OmFileReaderBackend, OmType: OmFileArra
     }
 
     /// The decoder keeps the four pointers and reads them during decoding. Callers must keep them valid across the async decode, which a `withUnsafeBytes(of:)` scope does not
-    private func makeDecoder(offset: UnsafeRawPointer, count: UnsafeRawPointer, intoCubeOffset: UnsafeRawPointer?, intoCubeDimension: UnsafeRawPointer?, nDimensions: Int) throws -> OmDecoder_t {
+    func makeDecoder(offset: UnsafeRawPointer, count: UnsafeRawPointer, intoCubeOffset: UnsafeRawPointer?, intoCubeDimension: UnsafeRawPointer?, nDimensions: Int) throws -> OmDecoder_t {
         return try variable.withUnsafeBytes({
             let variable = om_variable_init($0.baseAddress)
             var decoder = OmDecoder_t()
