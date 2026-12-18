@@ -48,6 +48,23 @@ import OmFileFormatC
 
     static let ioSizes: [(max: UInt64, merge: UInt64)] = [(65536, 512), (512, 64), (1 << 20, 1 << 16)]
 
+    @Test func preparedMmapRead() async throws {
+        let (file, expected) = try await Self.write()
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try file.write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let reader = try await OmFileReader(mmapFile: url.path).asArray(of: Float.self, io_size_max: 512, io_size_merge: 64)!
+        let plan = try await reader.readPrepared(range: [0..<20, 0..<30, 0..<8])
+        let empty = try await reader.readPrepared(range: [8..<11, 0..<30, 2..<6])
+        #expect(try await empty.read().allSatisfy(\.isNaN))
+        async let first = plan.read()
+        async let second = plan.read()
+        let results = try await [first, second]
+        for result in results {
+            #expect(result.elementsEqual(expected, by: { $0 == $1 || ($0.isNaN && $1.isNaN) }))
+        }
+    }
+
     @Test func readFileWithNaNChunks() async throws {
         let (file, expected) = try await Self.write()
         let same: (Float, Float) -> Bool = { $0 == $1 || ($0.isNaN && $1.isNaN) }

@@ -83,7 +83,7 @@ func copyChunks<Backend: OmFileReaderBackend>(from reader: OmFileReaderArray<Bac
     @Test func preparedReadReusesLookupTable() async throws {
         let (file, _) = try await NaNChunkReadTests.write()
         let backend = LUTRecordingBackend(data: file)
-        let reader = try await OmFileReader(fn: backend).asArray(of: Float.self, io_size_max: 512, io_size_merge: 64)!
+        let reader = try await OmFileReader(fn: backend).asArray(of: Float.self, io_size_max: 512, io_size_merge: 0)!
         let offset: InlineArray<3, UInt64> = [3, 5, 1]
         let count: InlineArray<3, UInt64> = [14, 18, 7]
         let before = await backend.reads.count
@@ -91,17 +91,22 @@ func copyChunks<Backend: OmFileReaderBackend>(from reader: OmFileReaderArray<Bac
         let lutReads = await Array(backend.reads.dropFirst(before))
         let hints = await backend.prefetches
         #expect(!lutReads.isEmpty)
-        #expect(hints.count > 1)
+        try #require(hints.count > 1)
 
         let start = await backend.reads.count
         let prepared = try await reader.readPrepared(offset: offset, count: count)
         #expect(await Array(backend.reads.dropFirst(start)) == lutReads)
-        #expect(await backend.prefetches == hints + hints)
+        #expect(await Array(backend.prefetches.dropFirst(hints.count)) == hints)
 
         let ready = await backend.reads.count
         let first = try await prepared.read()
+        let dataReads = await Array(backend.reads.dropFirst(ready))
+        #expect(hints.count < dataReads.count)
+        #expect(hints.joined().elementsEqual(dataReads.joined()))
+        #expect(zip(hints, hints.dropFirst()).allSatisfy { $0.upperBound < $1.lowerBound })
+
         let second = try await prepared.read()
-        #expect(await Array(backend.reads.dropFirst(ready)) == hints + hints)
+        #expect(await Array(backend.reads.dropFirst(ready)) == dataReads + dataReads)
         let expected = try await reader.read(offset: offset, count: count)
         let same: (Float, Float) -> Bool = { $0 == $1 || ($0.isNaN && $1.isNaN) }
         #expect(first.elementsEqual(expected, by: same))

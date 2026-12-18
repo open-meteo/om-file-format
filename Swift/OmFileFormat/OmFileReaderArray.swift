@@ -421,30 +421,34 @@ extension OmFileReaderBackend {
         }
     }
 
-    /// Do an madvice to load data chunks from disk into page cache in the background
+    /// Prefetch each contiguous run of data blocks, including runs spanning LUT reads.
     func decodePrefetch(decoder: UnsafePointer<OmDecoder_t>) async throws {
+        var pending: Range<Int>?
         var indexRead = OmDecoder_indexRead_t()
         om_decoder_init_index_read(decoder, &indexRead)
-
-        /// Loop over index blocks and read index data
         while om_decoder_next_index_read(decoder, &indexRead) {
-            var indexRead = indexRead
-            //print("Read index \(indexRead)")
-            let indexData = try await self.getDataChecked(offset: Int(indexRead.offset), count: Int(indexRead.count))
-            //try await self.withDataChecked(offset: Int(indexRead.offset), count: Int(indexRead.count)) { indexData in
+            let indexData = try await getDataChecked(offset: Int(indexRead.offset), count: Int(indexRead.count))
             var dataRead = OmDecoder_dataRead_t()
             om_decoder_init_data_read(&dataRead, &indexRead)
             var error: OmError_t = ERROR_OK
-            /// Loop over data blocks and read compressed data chunks
-            while indexData.withUnsafeBytes({ om_decoder_next_data_read(decoder, &dataRead, $0.baseAddress, UInt64(indexRead.count), &error) }) {
-                if dataRead.count > 0 {
-                    try await self.prefetchData(offset: Int(dataRead.offset), count: Int(dataRead.count))
+            while indexData.withUnsafeBytes({ om_decoder_next_data_read(decoder, &dataRead, $0.baseAddress, UInt64($0.count), &error) }) {
+                guard dataRead.count > 0 else { continue }
+                guard let offset = Int(exactly: dataRead.offset), let size = Int(exactly: dataRead.count),
+                      offset <= count, size <= count - offset else {
+                    throw OmFileFormatSwiftError.omDecoder(error: "Chunk data is out of bounds")
                 }
+                if let range = pending, range.upperBound != offset {
+                    try await prefetchData(offset: range.lowerBound, count: range.count)
+                    pending = nil
+                }
+                pending = (pending?.lowerBound ?? offset)..<(offset + size)
             }
             guard error == ERROR_OK else {
                 throw OmFileFormatSwiftError.omDecoder(error: String(cString: om_error_string(error)))
             }
         }
+        if let pending {
+            try await prefetchData(offset: pending.lowerBound, count: pending.count)
+        }
     }
 }
-

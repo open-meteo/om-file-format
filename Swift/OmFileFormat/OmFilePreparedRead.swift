@@ -110,7 +110,7 @@ extension OmFileReaderArray {
         }
     }
 
-    /// Resolve the LUT once and issue backend prefetch hints as ranges become available.
+    /// Resolve the LUT once and prefetch the data before returning the plan.
     public func readPrepared<let nDimensions: Int>(
         offset: InlineArray<nDimensions, UInt64>,
         count: InlineArray<nDimensions, UInt64>
@@ -134,6 +134,7 @@ extension OmFileReaderArray {
         )
         var blocks = [ReadBlock]()
         blocks.reserveCapacity(ReadBlock.initialCapacity(for: decoder))
+        var pending: Range<Int>?
         var indexRead = OmDecoder_indexRead_t()
         om_decoder_init_index_read(&decoder, &indexRead)
         while om_decoder_next_index_read(&decoder, &indexRead) {
@@ -146,16 +147,23 @@ extension OmFileReaderArray {
                       offset <= fn.count, size <= fn.count - offset else {
                     throw OmFileFormatSwiftError.omDecoder(error: "Chunk data is out of bounds")
                 }
-                let block = try ReadBlock(offset: offset, count: dataRead.count, chunkIndex: dataRead.chunkIndex)
-                if size > 0 {
-                    try await fn.prefetchData(offset: offset, count: size)
-                }
                 // Empty blocks still need to fill the destination with NaNs.
-                blocks.append(block)
+                blocks.append(try ReadBlock(offset: offset, count: dataRead.count, chunkIndex: dataRead.chunkIndex))
+                guard size > 0 else { continue }
+
+                // Merge adjacent prefetches across LUT reads, keeping decode blocks separate.
+                if let range = pending, range.upperBound != offset {
+                    try await fn.prefetchData(offset: range.lowerBound, count: range.count)
+                    pending = nil
+                }
+                pending = (pending?.lowerBound ?? offset)..<(offset + size)
             }
             guard error == ERROR_OK else {
                 throw OmFileFormatSwiftError.omDecoder(error: String(cString: om_error_string(error)))
             }
+        }
+        if let pending {
+            try await fn.prefetchData(offset: pending.lowerBound, count: pending.count)
         }
         return blocks
     }
