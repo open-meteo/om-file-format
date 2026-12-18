@@ -58,10 +58,16 @@ extension OmFileReaderBackend {
 /// The number of axes and the length of each axis in an array or chunk.
 public protocol OmArrayDimensionShape: Sendable {
     var count: Int { get }
-    subscript(_ index: Int) -> UInt64 { get }
+    func dimension(at index: Int) -> UInt64
 }
 
-extension InlineArray: OmArrayDimensionShape where Element == UInt64 {}
+extension OmArrayDimensionShape {
+    public subscript(_ index: Int) -> UInt64 { dimension(at: index) }
+}
+
+extension InlineArray: OmArrayDimensionShape where Element == UInt64 {
+    public func dimension(at index: Int) -> UInt64 { span[index] }
+}
 
 /// A prepared read with the backend erased. The shape type preserves the rank of the slice.
 public protocol OmFilePreparedReadProtocol<OmType, Shape>: Sendable {
