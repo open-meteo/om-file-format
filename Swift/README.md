@@ -4,11 +4,12 @@
 
 The current package requires Swift 6.3 and declares macOS 26 as its minimum macOS version.
 
-Add `OmFileFormat` as a dependency to your `Package.swift`. Note: Unsafe compiler flags are required for SIMD instructions and this does not work if semantic versioning is used. Therefore, the git revision needs to be specified manually.
+SwiftPM downloads the prebuilt Rust core for macOS or GNU/Linux on x86-64 and ARM64.
+Add `OmFileFormat` as a dependency to your `Package.swift`.
 
 ```swift
   dependencies: [
-    .package(url: "https://github.com/open-meteo/om-file-format.git", revision: "a19e578b2e791cf5c169334c6674c553d5aa2b42")
+    .package(url: "https://github.com/open-meteo/om-file-format.git", branch: "main")
   ],
   targets: [
     .target(name: "MyApp", dependencies: [.product(name: "OmFileFormat", package: "om-file-format")])

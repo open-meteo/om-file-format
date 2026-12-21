@@ -1034,19 +1034,54 @@ import OmFileFormatC
         let inMemoryBackend = DataAsClass(data: Data())
         let fileWriter = OmFileWriter(fn: inMemoryBackend, initialCapacity: 8)
 
-        let data: [Float] = [0.0, 1.0, 2.0, 3.0]
-        let writer = try fileWriter.prepareArray(
-            type: Float.self,
-            dimensions: [],  // empty dimensions on purpose
-            chunkDimensions: [],  // empty dimensions on purpose
-            compression: .pfor_delta2d_int16,
-            scale_factor: 1,
-            add_offset: 0
-        )
-
         #expect(throws: OmFileFormatSwiftError.self) {
-            try writer.writeData(array: data)
+            _ = try fileWriter.prepareArray(
+                type: Float.self,
+                dimensions: [],  // empty dimensions on purpose
+                chunkDimensions: [],  // empty dimensions on purpose
+                compression: .pfor_delta2d_int16,
+                scale_factor: 1,
+                add_offset: 0
+            )
         }
+    }
+
+    enum CorruptSection { case lookupTable, chunk }
+
+    @Test(arguments: [CorruptSection.lookupTable, .chunk])
+    func corruptArrayReadPreservesDestination(_ section: CorruptSection) async throws {
+        let backend = DataAsClass(data: Data())
+        let file = OmFileWriter(fn: backend, initialCapacity: 8)
+        let writer = try file.prepareArray(
+            type: Float.self, dimensions: [3], chunkDimensions: [3],
+            compression: .pfor_delta2d_int16, scale_factor: 1, add_offset: 0
+        )
+        try writer.writeData(array: [0, 1, 2])
+        let array = try writer.finalise()
+        let root = try file.write(array: array, name: "data", children: [])
+        try file.writeTrailer(rootVariable: root)
+
+        let reader = try await OmFileReader(fn: backend)
+        let values = try #require(reader.asArray(of: Float.self))
+        let chunks = try await values.chunkIndex()
+        // Replace the seed and block header with an invalid width.
+        switch section {
+        case .lookupTable:
+            let start = Int(array.lutOffset)
+            backend.data[start..<start + 3] = Data([0, 0x80, 65])
+        case .chunk:
+            let start = Int(chunks[0].lowerBound)
+            backend.data[start..<start + 2] = Data([0, 17])
+        }
+
+        var output: [Float] = [42, 42, 42]
+        do {
+            try await values.read(into: &output, range: [0..<3])
+            Issue.record("Expected a decoder error")
+        } catch OmFileFormatSwiftError.omDecoder(let message) {
+            #expect(message == String(cString: om_error_string(ERROR_DEFLATED_SIZE_MISMATCH)))
+        }
+        #expect(output == [42, 42, 42])
     }
 
     @Test func testArrayWithCorruptedDimensionCount() async throws {
