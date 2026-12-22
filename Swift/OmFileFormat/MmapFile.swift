@@ -53,12 +53,13 @@ public final class MmapFile: Sendable {
         self.file = fn
     }
 
+    private static let pageSize = Int(getpagesize())
+
     /// Give the OS access advice for the pages covering this byte range.
     public func prefetchData(offset: Int, count: Int, advice: MAdvice) {
         precondition(offset >= 0 && count >= 0 && offset <= data.count && count <= data.count - offset)
         guard count > 0 else { return }
-        let pageSize = Int(getpagesize())
-        let pageStart = (offset / pageSize) * pageSize
+        let pageStart = (offset / Self.pageSize) * Self.pageSize
         // madvise rounds the end up to a page boundary. Include the offset within the first page.
         let length = offset - pageStart + count
 
