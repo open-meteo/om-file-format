@@ -9,7 +9,7 @@ workflows:
         - 'themrmilchmann/setup-msvc-dev@v4.1.1'
     '.github/workflows/plumber.yml':
         - 'actions/checkout@v7.0.1'
-        - 'getplumber/plumber@v0.7.37'
+        - 'getplumber/plumber@v0.7.39'
     '.github/workflows/release.yml':
         - 'actions/cache@v6'
         - 'actions/checkout@v7'
@@ -53,9 +53,9 @@ dependencies:
         commit: 'sha1-66e72920af32222769c386d81f89656ebcb6d6d5'
         owner_id: 4038316
         repo_id: 220418983
-    'getplumber/plumber@v0.7.37':
-        ref: 'v0.7.37'
-        commit: 'sha1-35d38449efa72a2192dc82fb9ff1fff9b169fd17'
+    'getplumber/plumber@v0.7.39':
+        ref: 'v0.7.39'
+        commit: 'sha1-09facb2dc36d715eaa31dc0a4a97008cde99cf5e'
         owner_id: 255179076
         repo_id: 1137327132
         uses:
