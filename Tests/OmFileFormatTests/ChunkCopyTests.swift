@@ -80,6 +80,124 @@ func copyChunks<Backend: OmFileReaderBackend>(from reader: OmFileReaderArray<Bac
         return (file, (0..<69).map { $0 / 23 == 1 || ($0 >= 46 && $0 % 2 == 1) })
     }
 
+    @Test func truncatedBackendResponses() async throws {
+        let file = try await writeFloatFile(dimensions: [3], chunks: [3]) { writer in
+            try writer.writeData(array: [1, 2, 3])
+        }
+        let backend = LUTRecordingBackend(data: file)
+        let reader = try await OmFileReader(fn: backend).asArray(of: Float.self)!
+        let chunks = try await reader.chunkIndex()
+        let lut = try #require(await backend.reads.last)
+
+        await backend.truncateReads(at: lut.lowerBound)
+        await #expect(throws: OmFileFormatSwiftError.self) {
+            try await reader.readPrepared(range: [0..<3])
+        }
+        await #expect(throws: OmFileFormatSwiftError.self) {
+            try await reader.willNeed(range: [0..<3])
+        }
+
+        await backend.truncateReads(at: Int(chunks[0].lowerBound))
+        let prepared = try await reader.readPrepared(range: [0..<3])
+        var output = [Float](repeating: 42, count: 3)
+        await #expect(throws: OmFileFormatSwiftError.self) {
+            try await prepared.read(into: &output)
+        }
+        #expect(output == [42, 42, 42])
+        await #expect(throws: OmFileFormatSwiftError.self) {
+            try await reader.read(range: [0..<3])
+        }
+        await #expect(throws: OmFileFormatSwiftError.self) {
+            try await reader.readConcurrent(range: [0..<3])
+        }
+    }
+
+    @Test func preparedReadThroughProtocol() async throws {
+        let file = try await writeFloatFile(dimensions: [6], chunks: [2]) { writer in
+            try writer.writeData(array: [1, 2, 3, 4, 5, 6])
+        }
+        let backend = LUTRecordingBackend(data: file)
+        let reader: any OmFileReaderArrayProtocol<Float> = try await OmFileReader(fn: backend).asArray(of: Float.self)!
+        let byRange = try await reader.readPrepared(range: [1..<5])
+        let byOffset = try await reader.readPrepared(offset: [1], count: [4])
+        let erased: any OmFilePreparedReadProtocol = byRange
+        #expect(erased.dimensions.count == 1)
+        #expect(erased.dimensions[0] == 6)
+        #expect(erased.chunks[0] == 2)
+        let hints = await backend.prefetches
+        let before = await backend.reads.count
+        let expected: [Float] = [2, 3, 4, 5]
+        #expect(try await byRange.read() == expected)
+        var output = [Float](repeating: 0, count: 4)
+        try await byOffset.read(into: &output)
+        #expect(output == expected)
+        #expect(await Array(backend.reads.dropFirst(before)) == hints)
+        var cube = [Float](repeating: -1, count: 6)
+        try await byRange.read(into: &cube, intoCubeOffset: [1], intoCubeDimension: [6])
+        #expect(cube == [-1, 2, 3, 4, 5, -1])
+    }
+
+    @Test func preparedReadValidatesDestinationBeforeIO() async throws {
+        let file = try await writeFloatFile(dimensions: [2, 3], chunks: [1, 3]) { writer in
+            try writer.writeData(array: [1, 2, 3, 4, 5, 6])
+        }
+        let backend = LUTRecordingBackend(data: file)
+        let reader = try await OmFileReader(fn: backend).asArray(of: Float.self)!
+        let plan = try await reader.readPrepared(range: [0..<2, 1..<3])
+        #expect(plan.dimensions[0] == 2 && plan.dimensions[1] == 3)
+        #expect(plan.chunks[0] == 1 && plan.chunks[1] == 3)
+        let before = await backend.reads.count
+        var output = [Float](repeating: -1, count: 6)
+        await #expect(throws: OmFileFormatSwiftError.self) {
+            try await plan.read(into: &output, intoCubeOffset: [0, 1])
+        }
+        await #expect(throws: OmFileFormatSwiftError.self) {
+            try await plan.read(into: &output, intoCubeDimension: [1, 3])
+        }
+        await #expect(throws: OmFileFormatSwiftError.self) {
+            try await plan.read(into: &output, intoCubeOffset: [.max, 0], intoCubeDimension: [2, 3])
+        }
+        await #expect(throws: OmFileFormatSwiftError.self) {
+            try await plan.read(into: &output, intoCubeDimension: [1 << 32, 1 << 32])
+        }
+        #expect(await backend.reads.count == before)
+        #expect(output.allSatisfy { $0 == -1 })
+        try await plan.read(into: &output, intoCubeDimension: [2, 3])
+        #expect(output == [2, 3, -1, 5, 6, -1])
+        #expect(try await plan.read() == [2, 3, 5, 6])
+    }
+
+    @Test func preparedReadReusesLookupTable() async throws {
+        let (file, _) = try await NaNChunkReadTests.write()
+        let backend = LUTRecordingBackend(data: file)
+        let reader = try await OmFileReader(fn: backend).asArray(of: Float.self, io_size_max: 512, io_size_merge: 0)!
+        let offset: InlineArray<3, UInt64> = [3, 5, 1]
+        let count: InlineArray<3, UInt64> = [14, 18, 7]
+        let before = await backend.reads.count
+        try await reader.willNeed(offset: offset, count: count)
+        let lutReads = await Array(backend.reads.dropFirst(before))
+        let hints = await backend.prefetches
+        #expect(!lutReads.isEmpty)
+        try #require(hints.count > 1)
+
+        let start = await backend.reads.count
+        let prepared = try await reader.readPrepared(offset: offset, count: count)
+        #expect(await Array(backend.reads.dropFirst(start)) == lutReads)
+        #expect(await Array(backend.prefetches.dropFirst(hints.count)) == hints)
+
+        let ready = await backend.reads.count
+        let first = try await prepared.read()
+        let dataReads = await Array(backend.reads.dropFirst(ready))
+        #expect(hints == dataReads)
+
+        let second = try await prepared.read()
+        #expect(await Array(backend.reads.dropFirst(ready)) == dataReads + dataReads)
+        let expected = try await reader.read(offset: offset, count: count)
+        let same: (Float, Float) -> Bool = { $0 == $1 || ($0.isNaN && $1.isNaN) }
+        #expect(first.elementsEqual(expected, by: same))
+        #expect(second.elementsEqual(expected, by: same))
+    }
+
     @Test func chunkIndexOfMixedFile() async throws {
         let (file, isNaN) = try await Self.writeMixed()
         // A small, the default and a large io size must give the same ranges
@@ -262,6 +380,8 @@ func copyChunks<Backend: OmFileReaderBackend>(from reader: OmFileReaderArray<Bac
         #expect(legacyRanges.lut.first == 0)
         #expect(legacyRanges.dataOffset == UInt64(40 + 8 * nChunks))
         #expect(legacyRanges.count == nChunks)
+        let prepared = try await legacyReader.readPrepared(range: [0..<30, 0..<11])
+        #expect(try await prepared.read() == values)
         let legacyLayout = try legacyReader.chunkLayout()
         #expect(legacyLayout.count == legacyRanges.count)
         for (index, pair) in zip(legacyRanges, legacyLayout).enumerated() {
@@ -302,18 +422,25 @@ func copyChunks<Backend: OmFileReaderBackend>(from reader: OmFileReaderArray<Bac
 private actor LUTRecordingBackend: OmFileReaderBackend {
     let data: Data
     var reads: [Range<Int>] = []
+    var prefetches: [Range<Int>] = []
+    private var truncatedOffset: Int?
+
+    func truncateReads(at offset: Int) { truncatedOffset = offset }
 
     init(data: Data) { self.data = data }
     nonisolated var count: Int { data.count }
 
     func getData(offset: Int, count: Int) async throws -> Data {
         reads.append(offset..<(offset + count))
-        return data.subdata(in: offset..<(offset + count))
+        let length = offset == truncatedOffset ? count - 1 : count
+        return data.subdata(in: offset..<(offset + length))
     }
 
     nonisolated func withData<T>(offset: Int, count: Int, fn: @Sendable (UnsafeRawBufferPointer) throws -> T) async throws -> T {
         try await getData(offset: offset, count: count).withUnsafeBytes(fn)
     }
 
-    func prefetchData(offset: Int, count: Int) async throws {}
+    func prefetchData(offset: Int, count: Int) async throws {
+        prefetches.append(offset..<(offset + count))
+    }
 }

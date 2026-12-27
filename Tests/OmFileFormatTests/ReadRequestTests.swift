@@ -1,7 +1,48 @@
 import Testing
+@testable import OmFileFormat
 import OmFileFormatC
 
 @Suite struct ReadRequestTests {
+    @Test func preparedBlockStorage() throws {
+        #expect(MemoryLayout<ReadBlock>.stride == 24)
+        let limit = UInt64(UInt32.max)
+        let start = limit + 100
+        let range = OmRange_t(lowerBound: start, upperBound: start + limit)
+        let block = try ReadBlock(offset: Int(start), count: limit, chunkIndex: range)
+        #expect(block.offset == Int(start))
+        #expect(block.byteCount == UInt32.max)
+        #expect(block.chunkIndex.lowerBound == start)
+        #expect(block.chunkIndex.upperBound == start + limit)
+        #expect(throws: OmFileFormatSwiftError.self) {
+            try ReadBlock(offset: 0, count: limit + 1, chunkIndex: range)
+        }
+        #expect(throws: OmFileFormatSwiftError.self) {
+            try ReadBlock(offset: 0, count: 0, chunkIndex: OmRange_t(lowerBound: 0, upperBound: limit + 1))
+        }
+    }
+
+    @Test func preparedBlockReservation() {
+        func capacity(_ offset: [UInt64], _ count: [UInt64]) -> Int {
+            let chunks: [UInt64] = [4, 8]
+            return chunks.withUnsafeBufferPointer { chunks in
+                offset.withUnsafeBufferPointer { offset in
+                    count.withUnsafeBufferPointer { count in
+                        var decoder = OmDecoder_t()
+                        decoder.dimensions_count = 2
+                        decoder.chunks = chunks.baseAddress
+                        decoder.read_offset = offset.baseAddress
+                        decoder.read_count = count.baseAddress
+                        return ReadBlock.initialCapacity(for: decoder)
+                    }
+                }
+            }
+        }
+        #expect(capacity([4, 8], [4, 8]) == 1)
+        #expect(capacity([3, 7], [2, 10]) == 6)
+        #expect(capacity([0, 0], [400, 800]) == 32)
+        #expect(capacity([0, 0], [400, 0]) == 0)
+    }
+
     private struct Request: Equatable {
         let chunks: Range<UInt64>
         let offset: UInt64

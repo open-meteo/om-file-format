@@ -395,7 +395,11 @@ import OmFileFormatC
 
         let expected = (5..<11).flatMap { y in (10..<20).flatMap { x in (0..<8).map { data[(y * 30 + x) * 8 + $0] } } }
         let read = try await OmFileReader(fn: SuspendingBackend(data: try #require(FileManager.default.contents(atPath: file)))).asArray(of: Float.self, io_size_max: 512, io_size_merge: 64)!
+        #expect(try await read.read() == data)
+        try await read.willNeed(range: [5..<11, 10..<20, 0..<8])
+        let prepared = try await read.readPrepared(range: [5..<11, 10..<20, 0..<8])
         for _ in 0..<5 {
+            #expect(try await prepared.read() == expected)
             #expect(try await read.read(range: [5..<11, 10..<20, 0..<8]) == expected)
             #expect(try await read.readConcurrent(range: [5..<11, 10..<20, 0..<8]) == expected)
             let into = UnsafeMutableBufferPointer<Float>.allocate(capacity: expected.count)
@@ -1196,11 +1200,14 @@ final class SuspendingBackend: OmFileReaderBackend {
     }
 }
 
-/// Bytes whose `withUnsafeBytes` is not inlined into the reader, like NIO's `ByteBuffer` used from another module
+/// Retain the bytes, but only expose their address for the duration of the callback.
 struct Bytes: ContiguousBytes, Sendable {
     let data: Data
 
     @inline(never) func withUnsafeBytes<R>(_ body: (UnsafeRawBufferPointer) throws -> R) rethrows -> R {
-        try data.withUnsafeBytes(body)
+        try withUnsafeTemporaryAllocation(byteCount: data.count, alignment: 8) { buffer in
+            data.copyBytes(to: buffer)
+            return try body(UnsafeRawBufferPointer(buffer))
+        }
     }
 }

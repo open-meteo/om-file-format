@@ -48,6 +48,23 @@ import OmFileFormatC
 
     static let ioSizes: [(max: UInt64, merge: UInt64)] = [(65536, 512), (512, 64), (1 << 20, 1 << 16)]
 
+    @Test func preparedMmapRead() async throws {
+        let (file, expected) = try await Self.write()
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try file.write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let reader = try await OmFileReader(mmapFile: url.path).asArray(of: Float.self, io_size_max: 512, io_size_merge: 64)!
+        let plan = try await reader.readPrepared(range: [0..<20, 0..<30, 0..<8])
+        let empty = try await reader.readPrepared(range: [8..<11, 0..<30, 2..<6])
+        #expect(try await empty.read().allSatisfy(\.isNaN))
+        async let first = plan.read()
+        async let second = plan.read()
+        let results = try await [first, second]
+        for result in results {
+            #expect(result.elementsEqual(expected, by: { $0 == $1 || ($0.isNaN && $1.isNaN) }))
+        }
+    }
+
     @Test func readFileWithNaNChunks() async throws {
         let (file, expected) = try await Self.write()
         let same: (Float, Float) -> Bool = { $0 == $1 || ($0.isNaN && $1.isNaN) }
@@ -62,11 +79,17 @@ import OmFileFormatC
                 #expect(try await reader.read(range: r3).elementsEqual(want, by: same))
                 #expect(try await reader.readConcurrent(range: r3).elementsEqual(want, by: same))
 
+                let prepared = try await reader.readPrepared(range: r3)
+                #expect(try await prepared.read().elementsEqual(want, by: same))
+
                 // Into a larger cube: the border must stay untouched
                 let cube: [UInt64] = range.map { UInt64($0.count) + 2 }
                 let cubeCount: UInt64 = cube.reduce(1, *)
                 var into = [Float](repeating: -1, count: Int(cubeCount))
                 try await reader.read(into: &into, range: r3, intoCubeOffset: [1, 1, 1], intoCubeDimension: [cube[0], cube[1], cube[2]])
+                var replay = [Float](repeating: -1, count: Int(cubeCount))
+                try await prepared.read(into: &replay, intoCubeOffset: [1, 1, 1], intoCubeDimension: [cube[0], cube[1], cube[2]])
+                #expect(replay.elementsEqual(into, by: same))
                 let inside = slice(into, dimensions: cube, range: [1..<cube[0] - 1, 1..<cube[1] - 1, 1..<cube[2] - 1])
                 #expect(inside.elementsEqual(want, by: same))
                 let untouched: Int = into.filter { $0 == -1 }.count
