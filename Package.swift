@@ -2,13 +2,13 @@
 
 import PackageDescription
 
-let coreVersion = "0.1.0-alpha"
+let coreVersion = "0.1.0-alpha.1"
 #if os(macOS)
 let archive = "OmFileFormatCore.xcframework.zip"
-let checksum = "bc41e00e5162972e58c1b5384aba42c77ab934c93f79e51eb98bd5fb6f0d5d91"
+let checksum = "095f51b179077eb0a9259fb86f4629cebf7f847745599bcc6b2c0664ba8a629c"
 #else
 let archive = "OmFileFormatCore.artifactbundle.zip"
-let checksum = "7683510c2e2c2b1906f80594a4f622fdf3cd16c5ad2457d060d07bdd6e8c7f83"
+let checksum = "17ec363303f123fb684336f0195ee40770b2a6f0949d7a26f985bbc08a069399"
 #endif
 
 let package = Package(
