@@ -409,6 +409,17 @@ uint64_t om_encoder_compress_chunk(
     }
 
     const uint64_t lengthInChunk = rollingMultiplyChunkLength;
+
+    // [1, x, members, time] with chunks [1, xChunk, 1, time]. After the
+    // initial offset, consecutive time series for this member are one
+    // column apart. The last x chunk may have fewer columns than xChunk.
+    const bool ensembleRow = dimension_count == 4 && encoder->chunks[0] == 1
+        && encoder->chunks[2] == 1 && encoder->chunks[3] == encoder->dimensions[3]
+        && arrayDimensions[0] == 1 && arrayDimensions[1] == arrayCount[1]
+        && arrayDimensions[2] == encoder->dimensions[2] && arrayDimensions[2] == arrayCount[2]
+        && arrayDimensions[3] == lengthLast && arrayDimensions[3] == arrayCount[3]
+        && !(arrayOffset[0] | arrayOffset[1] | arrayOffset[2] | arrayOffset[3]);
+
     // PZ 2026-10-16: Do not enable `all_nan` detection yet. It might break compatibility with older library versions
     //bool all_nan = encoder->data_type == DATA_TYPE_FLOAT_ARRAY || encoder->data_type == DATA_TYPE_DOUBLE_ARRAY;
 
@@ -433,9 +444,13 @@ uint64_t om_encoder_compress_chunk(
             chunkBuffer + encoder->bytes_per_element_compressed * writeCoordinate
         );
 
+        writeCoordinate += linearReadCount;
+        if (ensembleRow && writeCoordinate < lengthInChunk) {
+            readCoordinate += arrayDimensions[2] * lengthLast;
+            continue;
+        }
+
         readCoordinate += linearReadCount - 1;
-        writeCoordinate += linearReadCount - 1;
-        writeCoordinate += 1;
 
         rollingMultiplyTargetCube = 1;
         linearRead = true;
