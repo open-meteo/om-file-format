@@ -14,6 +14,7 @@ build = "build.rs"
 include = [
     "c/include/**/*.h",
     "c/src/**/*.c",
+    "c/src/**/*.h",
     "src/**/*",
     "Cargo.toml",
     "build.rs",

@@ -32,6 +32,7 @@
 
 #include <math.h> //nan
 #include "conf.h"
+#include "om_block16.h"
 #define BITUTIL_IN
 #include "bitutil.h"
 
@@ -512,7 +513,17 @@ uint32_t bitz32(unsigned *in, unsigned n, uint32_t *px, unsigned start) {
 }
 
 uint8_t  bitzenc8( uint8_t  *in, unsigned n, uint8_t  *out, uint8_t  start, uint8_t  mindelta) { uint8_t  o,x,u,*op = out; BITZENC(uint8_t,  int8_t,  8,in, n, o |= u; *op++ = u); return o; }
-uint16_t bitzenc16(uint16_t *in, unsigned n, uint16_t *out, uint16_t start, uint16_t mindelta) { uint16_t o,x,u,*op = out; BITZENC(uint16_t, int16_t,16,in, n, o |= u; *op++ = u); return o; }
+uint16_t bitzenc16(uint16_t *in, unsigned n, uint16_t *out, uint16_t start, uint16_t mindelta) {
+  if (n == 128) {
+    // Preserve the original loop for in-place and partially overlapping buffers.
+    const uintptr_t src = (uintptr_t)in, dst = (uintptr_t)out;
+    if ((src < dst ? dst - src : src - dst) >= 128 * sizeof(*in))
+      return om_zig128(in, out, start);
+  }
+  uint16_t o,x,u,*op = out;
+  BITZENC(uint16_t, int16_t,16,in, n, o |= u; *op++ = u);
+  return o;
+}
 uint64_t bitzenc64(uint64_t *in, unsigned n, uint64_t *out, uint64_t start, uint64_t mindelta) { uint64_t o,x,u,*op = out; BITZENC(uint64_t, int64_t,64,in, n, o |= u; *op++ = u); return o; }
 uint32_t bitzenc32(uint32_t *in, unsigned n, uint32_t *out, uint32_t start, uint32_t mindelta) {
     #if defined(__SSE2__) || defined(__ARM_NEON)

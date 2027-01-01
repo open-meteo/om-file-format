@@ -42,6 +42,7 @@
 #define VINT_IN
 #define BITUTIL_IN
 #include "conf.h"
+#include "om_block16.h"
 #include "bitpack.h"
 #include "vint.h"
 #include "bitutil.h"
@@ -284,6 +285,9 @@ size_t p4nsdec64(unsigned char *in, size_t n, uint64_t *out) { uint64_t  *op,sta
 
     #ifdef _P4BITS
 unsigned TEMPLATE2(_P4BITS, USIZE)(uint_t *__restrict in, unsigned n, unsigned *pbx) {
+      #if HYBRID > 0 && USIZE == 16
+  if (n == 128) return om_width128(in, pbx);
+      #endif
       #if HYBRID > 0 && USIZE >= 16
     // OM EDIT: added `+16` on both sides to prevent a invalid stack access
   unsigned _vb[USIZE*2+64+16] = {0}, *vb=&_vb[USIZE+16];
